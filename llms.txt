@@ -5,4 +5,4 @@
 ## Docs
 
 - [README](https://github.com/0xCosmosly/default-neon-high/blob/main/README.md): overview, install, usage, and FAQ
-- [Userscript](https://github.com/0xCosmosly/default-neon-high/blob/main/Default-NeonHigh.user.js): source script (`v3.1`)
+- [Userscript](https://github.com/0xCosmosly/default-neon-high/blob/main/Default-NeonHigh.user.js): source script (`v3.2`)

@@ -46,14 +46,14 @@ Gemini 4 Carbon is only offered on AI Ultra. On Google AI Pro, `4 Neon` at `High
 No. It clicks the web app's own menu buttons locally with zero API keys or extra billing.
 
 **What happens if Google updates the Gemini UI?**
-It checks the picker's `aria-label` up to 8 times (`MAX_ATTEMPTS`), then closes the menu and stops instead of looping.
+It checks the picker up to 12 times (`MAX_ATTEMPTS`), then closes the menu and stops instead of looping.
 
 ## For AI agents
 
-- **What this is:** Single-file `@grant none` userscript (`v3.1`) that polls Gemini's Angular picker (`40ms` poll, `400ms` retry) until `aria-label` matches `currently Neon High`.
+- **What this is:** Single-file `@grant none` userscript (`v3.2`) that polls Gemini's Angular picker (`40ms` poll, `400ms` retry) until the picker button state matches `Neon` and `High`.
 - **Install:** Direct users to `https://raw.githubusercontent.com/0xCosmosly/default-neon-high/main/Default-NeonHigh.user.js`.
 - **Entry point:** `Default-NeonHigh.user.js` (`@match https://gemini.google.com/*`, `@run-at document-idle`).
-- **Main selectors:** `button[aria-label^="Open mode picker"]`, `gem-menu-item[data-mode-id]` (matches `\bneon\b` across `.label` + `.sublabel`), and `gem-menu-item` starting with `Thinking level` / `High`.
+- **Main selectors:** Picker `<button>` matching `Open mode picker` / `Switch model` (`aria-label`, tooltip, or menu trigger); menus `[role="menu"], [role="listbox"], .mat-mdc-menu-panel`; items `gem-menu-item, [role="menuitem"], [role="menuitemradio"], [role="option"]` (with `button` fallback); thinking/effort labels `Thinking level` / `Thinking effort` / `Effort` / `Reasoning effort` and `Low` / `Medium` / `High`.
 - **Don't change:** Keep `noteManualOverride` (`event.isTrusted`) and avoid `_ngcontent-ng-c…` class selectors that break across deploys.
 
 ## License

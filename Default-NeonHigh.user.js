@@ -27,10 +27,13 @@
   const THINKING_LABEL = /^(thinking\s*level|thinking\s*effort|effort(\s*level)?|reasoning\s*effort)\b/i;
   const LEVEL_LABEL = /^(low|medium|high)\b/i;
 
+  const PICKER_EXCLUDE = /\b(upgrade|subscribe|account|profile|settings|manage)\b/i;
+
   let inFlight = false;
   let autoDone = false;
   let manualOverride = false;
   let timer = null;
+  let obs = null;
   let attempts = 0;
 
   const log = (...args) => DEBUG && console.log('[Default-NeonHigh]', ...args);
@@ -112,12 +115,29 @@
     return inner && isVisible(inner) ? inner : el;
   }
 
-  function visibleMenus() {
-    return [...document.querySelectorAll('[role="menu"], [role="listbox"], .mat-mdc-menu-panel')]
-      .filter((el) => isVisible(el) && getComputedStyle(el).pointerEvents !== 'none');
+  function isEnabled(el) {
+    if (!el) return false;
+    if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+    const target = clickTarget(el);
+    return !target.hasAttribute('disabled') && target.getAttribute('aria-disabled') !== 'true';
   }
 
-  const menuOpen = () => visibleMenus().length > 0;
+  function isPickerMenu(el, controlsId) {
+    if (controlsId && el.id === controlsId) return true;
+    if (el.querySelector('[data-mode-id]')) return true;
+    const txt = textOf(el);
+    return MODEL_TEXT.test(txt) || THINKING_LABEL.test(txt) || LEVEL_LABEL.test(txt);
+  }
+
+  function pickerMenus() {
+    const b = pickerButton();
+    const controlsId = b?.getAttribute('aria-controls') || '';
+    return [...document.querySelectorAll('[role="menu"], [role="listbox"], .mat-mdc-menu-panel')]
+      .filter((el) => isVisible(el) && getComputedStyle(el).pointerEvents !== 'none')
+      .filter((el) => isPickerMenu(el, controlsId));
+  }
+
+  const menuOpen = () => pickerMenus().length > 0;
 
   function pickerButton() {
     const buttons = [...document.querySelectorAll('button')].filter(
@@ -142,7 +162,8 @@
     return buttons.find((b) => {
       const hasMenuAttr = b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded');
       const txt = textOf(b);
-      return hasMenuAttr && txt.length > 0 && txt.length < 40 && MODEL_TEXT.test(txt);
+      const hint = `${b.getAttribute('aria-label') || ''} ${txt}`;
+      return hasMenuAttr && txt.length > 0 && txt.length < 40 && MODEL_TEXT.test(txt) && !PICKER_EXCLUDE.test(hint);
     });
   }
 
@@ -158,26 +179,24 @@
   const isDone = () => isNeon() && isHigh();
 
   function menuItems() {
-    const menus = visibleMenus();
+    const menus = pickerMenus();
     if (!menus.length) return [];
 
-    // Prefer semantic menu rows first; fall back to plain buttons inside the menu
-    const semantic = [];
+    // Prefer semantic menu rows per menu; fall back to plain buttons in menus without semantic rows
+    const items = [];
     for (const m of menus) {
-      semantic.push(...m.querySelectorAll('gem-menu-item, [role="menuitem"], [role="menuitemradio"], [role="option"]'));
+      const semantic = [...m.querySelectorAll('gem-menu-item, [role="menuitem"], [role="menuitemradio"], [role="option"]')].filter(isVisible);
+      if (semantic.length) {
+        items.push(...semantic);
+      } else {
+        items.push(...[...m.querySelectorAll('button')].filter(isVisible));
+      }
     }
-    const visibleSemantic = [...new Set(semantic)].filter(isVisible);
-    if (visibleSemantic.length) return visibleSemantic;
-
-    const buttons = [];
-    for (const m of menus) {
-      buttons.push(...m.querySelectorAll('button'));
-    }
-    return [...new Set(buttons)].filter(isVisible);
+    return [...new Set(items)];
   }
 
   function neonItem() {
-    const items = menuItems();
+    const items = menuItems().filter(isEnabled);
     return (
       items.find((el) => el.hasAttribute('data-mode-id') && HAS_NEON.test(textOf(el))) ||
       items.find((el) => {
@@ -189,7 +208,7 @@
 
   function thinkingItem() {
     return menuItems().find(
-      (el) => !el.hasAttribute('data-mode-id') && THINKING_LABEL.test(textOf(el))
+      (el) => isEnabled(el) && !el.hasAttribute('data-mode-id') && THINKING_LABEL.test(textOf(el))
     );
   }
 
@@ -200,7 +219,7 @@
   }
 
   function highItem() {
-    return levelItems().find((el) => /^high\b/i.test(textOf(el)));
+    return levelItems().find((el) => isEnabled(el) && /^high\b/i.test(textOf(el)));
   }
 
   async function openMenu() {
@@ -236,6 +255,7 @@
     // Hover first in case the effort picker is a hover-triggered submenu
     hoverEl(tl);
     if (await waitFor(() => levelItems().length, 180)) return true;
+    if (manualOverride) return false;
 
     // Otherwise click to expand
     realClick(tl);
@@ -260,7 +280,9 @@
       // Step 1 — select Neon
       if (!isNeon()) {
         if (await openMenu()) {
+          if (manualOverride) return;
           const neon = await waitFor(neonItem, 900);
+          if (manualOverride) return;
           if (neon) {
             realClick(neon);
             await waitFor(isNeon, 900);
@@ -268,27 +290,30 @@
           }
         }
       }
+      if (manualOverride) return;
 
       // Step 2 — select High thinking/effort level
       if (isNeon() && !isHigh()) {
         if (await openMenu()) {
+          if (manualOverride) return;
           let hasLevels = await ensureLevelRows();
           // If the menu was mid-close after Step 1, wait for it to finish closing and reopen
-          if (!hasLevels) {
+          if (!hasLevels && !manualOverride) {
             await waitFor(() => !menuOpen(), 500);
-            if (await openMenu()) {
+            if (!manualOverride && (await openMenu())) {
               hasLevels = await ensureLevelRows();
             }
           }
-          if (hasLevels) {
+          if (hasLevels && !manualOverride) {
             const hi = await waitFor(highItem, 900);
-            if (hi) {
+            if (hi && !manualOverride) {
               realClick(hi);
               await waitFor(isDone, 900);
             }
           }
         }
       }
+      if (manualOverride) return;
 
       if (isDone()) {
         log('Switched successfully:', currentState());
@@ -310,13 +335,23 @@
 
   function closeMenu() {
     if (!menuOpen()) return;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    const target = document.activeElement || document.body;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    if (menuOpen()) {
+      const backdrop = document.querySelector('.cdk-overlay-backdrop');
+      if (backdrop instanceof HTMLElement) backdrop.click();
+      else document.body.click();
+    }
   }
 
   function stop() {
     if (timer) {
       clearInterval(timer);
       timer = null;
+    }
+    if (obs) {
+      obs.disconnect();
+      obs = null;
     }
   }
 
@@ -333,8 +368,10 @@
     if (!event.isTrusted) return;
     const t = event.target;
     if (!(t instanceof Element)) return;
-    const item = t.closest('gem-menu-item, [role="menuitem"], [role="menuitemradio"], [role="option"]');
+    const item = t.closest('gem-menu-item, [role="menuitem"], [role="menuitemradio"], [role="option"], button');
     if (!item || !isVisible(item)) return;
+    const inMenu = item.matches('gem-menu-item') || !!item.closest('[role="menu"], [role="listbox"], .mat-mdc-menu-panel');
+    if (!inMenu) return;
     const txt = textOf(item);
     const isMode = item.hasAttribute('data-mode-id') || (MODEL_TEXT.test(txt) && !THINKING_LABEL.test(txt));
     const isLevel = LEVEL_LABEL.test(txt);
@@ -358,7 +395,7 @@
     window.addEventListener('popstate', schedule);
     window.addEventListener('focus', schedule);
 
-    const obs = new MutationObserver(() => {
+    obs = new MutationObserver(() => {
       if (!autoDone && !manualOverride) schedule();
     });
     obs.observe(document.body, { childList: true, subtree: true });
