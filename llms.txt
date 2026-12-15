@@ -1,0 +1,8 @@
+# Default Neon High
+
+> Tampermonkey userscript that auto-selects Gemini 4 Neon at High thinking level on every new tab — tailored for the Google AI Pro plan, with no clicks or API key.
+
+## Docs
+
+- [README](https://github.com/0xCosmosly/default-neon-high/blob/main/README.md): overview, install, usage, and FAQ
+- [Userscript](https://github.com/0xCosmosly/default-neon-high/blob/main/Default-NeonHigh.user.js): source script (`v3.1`)
